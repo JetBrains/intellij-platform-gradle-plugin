@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Make bundled plugin and module dumps up to date from a compact IDE layout fingerprint, and reuse DevKit release listings for six hours unless `--refresh-dependencies` is requested.
 - Return public Gradle `TaskDependency` from `intellijPlatformTesting` parameters instead of internal
   `DefaultTaskDependency`. This removes the concrete-return JVM method: consumers linked to it must be recompiled,
   and source code using `DefaultTaskDependency`-specific methods must migrate to public APIs.

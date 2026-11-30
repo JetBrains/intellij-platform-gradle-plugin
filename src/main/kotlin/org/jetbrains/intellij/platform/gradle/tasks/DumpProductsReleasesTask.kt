@@ -16,10 +16,12 @@ import org.jetbrains.intellij.platform.gradle.models.ProductRelease
 import org.jetbrains.intellij.platform.gradle.tasks.aware.ProductReleasesServiceAware
 import org.jetbrains.intellij.platform.gradle.utils.asPath
 import org.jetbrains.intellij.platform.gradle.utils.writeTextIfChanged
+import java.time.Duration
 import kotlin.io.path.createDirectories
 
 /**
- * Dumps all known IntelliJ Platform product releases to [outputFile].
+ * Dumps all known IntelliJ Platform product releases to [outputFile]. Remote release listings are reused for up to
+ * six hours; pass `--refresh-dependencies` to force a refresh.
  */
 @UntrackedTask(because = "Product release listings are remote and time-dependent")
 abstract class DumpProductsReleasesTask : DefaultTask(), ProductReleasesServiceAware {
@@ -33,7 +35,7 @@ abstract class DumpProductsReleasesTask : DefaultTask(), ProductReleasesServiceA
     @TaskAction
     fun dumpProductsReleases() {
         val content = productReleasesService.get()
-            .resolve {
+            .resolve(cacheMaxAge = Duration.ofHours(6)) {
                 types = IntelliJPlatformType.entries.distinctBy { it.code }
                 sinceBuild = Constraints.MINIMAL_INTELLIJ_PLATFORM_BUILD_NUMBER.toString()
                 channels = ProductRelease.Channel.entries

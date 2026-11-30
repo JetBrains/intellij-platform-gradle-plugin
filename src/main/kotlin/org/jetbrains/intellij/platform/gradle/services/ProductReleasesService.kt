@@ -22,6 +22,7 @@ import org.jetbrains.intellij.platform.gradle.utils.Version
 import org.jetbrains.intellij.platform.gradle.utils.safePathString
 import org.jetbrains.intellij.platform.gradle.utils.toVersion
 import java.nio.file.Path
+import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
@@ -70,16 +71,35 @@ abstract class ProductReleasesService @Inject constructor(
         productReleases.find { it.matchesVersion(version) }
     }
 
-    internal fun resolve(configure: ProductReleasesFilterParameters.() -> Unit) =
+    internal fun resolve(
+        cacheMaxAge: Duration? = null,
+        configure: ProductReleasesFilterParameters.() -> Unit,
+    ) =
         objectFactory.newInstance<ProductReleasesFilterParameters>()
             .apply(configure)
             .let { parameters ->
-                providerFactory.provider { resolve(parameters) }
+                providerFactory.provider {
+                    if (cacheMaxAge == null) {
+                        resolve(parameters)
+                    } else {
+                        resolve(parameters, cacheMaxAge)
+                    }
+                }
             }
 
     internal fun resolve(
         filter: ProductReleasesFilterParameters,
         loader: (String) -> String? = ::loadListing,
+    ) = resolveWithLoader(filter, loader)
+
+    internal fun resolve(
+        filter: ProductReleasesFilterParameters,
+        cacheMaxAge: Duration,
+    ) = resolveWithLoader(filter) { url -> loadListing(url, cacheMaxAge) }
+
+    private fun resolveWithLoader(
+        filter: ProductReleasesFilterParameters,
+        loader: (String) -> String?,
     ) = filter.types.get()
         .let { types ->
             buildSet {
@@ -162,26 +182,35 @@ abstract class ProductReleasesService @Inject constructor(
         }
     }
 
-    private fun loadListing(url: String) =
+    private fun loadListing(url: String, cacheMaxAge: Duration? = null) =
         providerFactory.of(ProductReleasesListingValueSource::class) {
             parameters.url = url
-            parameters.cacheDirectory = this@ProductReleasesService.parameters.cacheDirectory
+            val configuredCacheDirectory = Path.of(this@ProductReleasesService.parameters.cacheDirectory.get())
+            val refresh = configuredCacheDirectory.fileName.toString() == PRODUCT_RELEASES_REFRESH_MARKER
+            val cacheDirectory = if (refresh) requireNotNull(configuredCacheDirectory.parent) else configuredCacheDirectory
+            parameters.cacheDirectory = cacheDirectory.safePathString
             parameters.offline = this@ProductReleasesService.parameters.offline
+            parameters.maxAgeSeconds = cacheMaxAge?.seconds ?: 0L
+            parameters.refresh = refresh
         }.orNull
 }
 
 internal fun Gradle.productReleasesService(providers: ProviderFactory, rootProjectDirectory: Path) =
     registerClassLoaderScopedBuildService(ProductReleasesService::class) {
+        val refresh = startParameter.isRefreshDependencies
         parameters {
             jetbrainsIdesUrl = providers[GradleProperties.ProductsReleasesCdnBuildsUrl]
             androidStudioUrl = providers[GradleProperties.ProductsReleasesAndroidStudioUrl]
-            cacheDirectory =
-                providers.intellijPlatformProductReleasesCachePath(rootProjectDirectory).map { it.safePathString }
+            cacheDirectory = providers.intellijPlatformProductReleasesCachePath(rootProjectDirectory).map { path ->
+                (if (refresh) path.resolve(PRODUCT_RELEASES_REFRESH_MARKER) else path).safePathString
+            }
             // Captured at configuration time; reading `startParameter` from within a BuildService/ValueSource is
             // config-cache-illegal.
             offline = startParameter.isOffline
         }
     }
+
+private const val PRODUCT_RELEASES_REFRESH_MARKER = ".refresh"
 
 private val jetBrainsProductCodeAliases = mapOf(
     "IIC" to "IC",

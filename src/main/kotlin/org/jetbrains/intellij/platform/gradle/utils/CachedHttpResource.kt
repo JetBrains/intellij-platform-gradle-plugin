@@ -4,9 +4,13 @@ package org.jetbrains.intellij.platform.gradle.utils
 
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import java.security.MessageDigest
-import java.util.HexFormat
+import java.time.Duration
+import java.time.Instant
+import java.util.*
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.readText
@@ -26,6 +30,8 @@ internal object CachedHttpResource {
         cacheDirectory: Path,
         extension: String = "json",
         offline: Boolean = false,
+        maxAge: Duration? = null,
+        refresh: Boolean = false,
         onCacheHit: (cacheFile: Path, is304: Boolean) -> Unit = { _, _ -> },
         onRefresh: (content: String, cacheFile: Path) -> Unit = { _, _ -> },
         onOfflineCacheHit: (cacheFile: Path) -> Unit = { _ -> },
@@ -46,7 +52,16 @@ internal object CachedHttpResource {
 
         return try {
             if (Http.isHttp(url)) {
-                readHttp(url, cacheFile, cachedContent, onCacheHit, onRefresh)
+                if (cachedContent != null && !refresh && maxAge != null && !maxAge.isZero && !maxAge.isNegative && isFresh(
+                        cacheFile,
+                        maxAge,
+                    )
+                ) {
+                    onCacheHit(cacheFile, false)
+                    cachedContent
+                } else {
+                    readHttp(url, cacheFile, cachedContent, maxAge, onCacheHit, onRefresh)
+                }
             } else {
                 Http.readUrl(url).also {
                     writeCache(cacheFile, it)
@@ -75,6 +90,7 @@ internal object CachedHttpResource {
         url: String,
         cacheFile: Path,
         cachedContent: String?,
+        maxAge: Duration?,
         onCacheHit: (cacheFile: Path, is304: Boolean) -> Unit,
         onRefresh: (content: String, cacheFile: Path) -> Unit,
     ): String {
@@ -92,6 +108,9 @@ internal object CachedHttpResource {
         ) { connection ->
             when (val responseCode = connection.responseCode) {
                 HttpURLConnection.HTTP_NOT_MODIFIED -> {
+                    if (maxAge != null) {
+                        Files.setLastModifiedTime(cacheFile, FileTime.from(Instant.now()))
+                    }
                     onCacheHit(cacheFile, true)
                     cachedContent ?: throw IOException("Received 304 Not Modified but cached content is missing")
                 }
@@ -114,6 +133,10 @@ internal object CachedHttpResource {
         cacheFile.parent.createDirectories()
         cacheFile.writeText(content)
     }
+
+    private fun isFresh(cacheFile: Path, maxAge: Duration) = runCatching {
+        Files.getLastModifiedTime(cacheFile).toInstant().isAfter(Instant.now().minus(maxAge))
+    }.getOrDefault(false)
 
     private fun readMetadata(file: Path) = runCatching { file.readText().trim() }
         .getOrNull()

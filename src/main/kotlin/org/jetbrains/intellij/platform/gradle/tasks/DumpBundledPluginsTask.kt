@@ -4,13 +4,16 @@ package org.jetbrains.intellij.platform.gradle.tasks
 
 import org.gradle.api.DefaultTask
 import org.gradle.api.Project
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
-import org.gradle.api.tasks.UntrackedTask
+import org.jetbrains.intellij.platform.gradle.Constants.Configurations
 import org.jetbrains.intellij.platform.gradle.Constants.Tasks
 import org.jetbrains.intellij.platform.gradle.intellijPlatformIdeLayoutIndicesCachePath
 import org.jetbrains.intellij.platform.gradle.services.IdeLayoutIndexService
@@ -19,13 +22,30 @@ import org.jetbrains.intellij.platform.gradle.tasks.aware.IntelliJPlatformVersio
 import org.jetbrains.intellij.platform.gradle.utils.asPath
 import org.jetbrains.intellij.platform.gradle.utils.rootProjectPath
 import org.jetbrains.intellij.platform.gradle.utils.writeTextIfChanged
+import kotlin.jvm.JvmSynthetic
 import kotlin.io.path.createDirectories
 
 /**
  * Dumps all known bundled plugins to [outputFile].
  */
-@UntrackedTask(because = "Should always dump bundled plugins for Plugin DevKit purposes")
+@CacheableTask
 abstract class DumpBundledPluginsTask : DefaultTask(), IntelliJPlatformVersionAware {
+
+    @get:Internal
+    @get:JvmSynthetic
+    abstract override val intelliJPlatformConfiguration: ConfigurableFileCollection
+
+    @get:Internal
+    @get:JvmSynthetic
+    abstract override val intelliJPlatformPluginConfiguration: ConfigurableFileCollection
+
+    @get:Internal
+    @get:JvmSynthetic
+    abstract override val intelliJPlatformTestRuntimeFixClasspathConfiguration: ConfigurableFileCollection
+
+    @get:Input
+    internal val ideLayoutFingerprint: String
+        get() = "${platformPath.toAbsolutePath().normalize()}\n${ideLayoutIndexService.get().fingerprint(platformPath)}"
 
     @get:Internal
     internal abstract val ideLayoutIndexService: Property<IdeLayoutIndexService>
@@ -61,10 +81,22 @@ abstract class DumpBundledPluginsTask : DefaultTask(), IntelliJPlatformVersionAw
     companion object : Registrable {
         override fun register(project: Project) =
             project.registerTask<DumpBundledPluginsTask>(Tasks.DUMP_BUNDLED_PLUGINS) {
-                ideLayoutIndexService.convention(project.gradle.registerClassLoaderScopedBuildService(IdeLayoutIndexService::class))
-                ideLayoutIndexCacheDirectory.convention(project.layout.dir(project.provider {
-                    project.providers.intellijPlatformIdeLayoutIndicesCachePath(project.rootProjectPath).get().toFile()
-                }))
+                intelliJPlatformConfiguration.from(
+                    project.configurations.maybeCreate(Configurations.INTELLIJ_PLATFORM_DEPENDENCY),
+                )
+                ideLayoutIndexService.convention(
+                    project.gradle.registerClassLoaderScopedBuildService(
+                        IdeLayoutIndexService::class,
+                    ),
+                )
+                ideLayoutIndexCacheDirectory.convention(
+                    project.layout.dir(
+                        project.provider {
+                            project.providers.intellijPlatformIdeLayoutIndicesCachePath(project.rootProjectPath).get()
+                                .toFile()
+                        },
+                    ),
+                )
                 outputFile.convention(
                     project.layout.buildDirectory.file("tmp/$name/bundled-plugins.txt"),
                 )

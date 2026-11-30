@@ -10,6 +10,7 @@ import org.jetbrains.intellij.platform.gradle.utils.CachedHttpResource
 import org.jetbrains.intellij.platform.gradle.utils.Logger
 import org.jetbrains.intellij.platform.gradle.utils.offlineResolutionErrorMessage
 import java.nio.file.Path
+import java.time.Duration
 
 /**
  * Loads a raw product releases listing while hiding the cache file implementation details from configuration cache
@@ -31,6 +32,12 @@ internal abstract class ProductReleasesListingValueSource :
          */
         @get:Input
         val offline: Property<Boolean>
+
+        @get:Input
+        val maxAgeSeconds: Property<Long>
+
+        @get:Input
+        val refresh: Property<Boolean>
     }
 
     private val log = Logger(javaClass)
@@ -39,11 +46,14 @@ internal abstract class ProductReleasesListingValueSource :
         val url = parameters.url.get()
         val cacheDirectory = Path.of(parameters.cacheDirectory.get())
         val offline = parameters.offline.getOrElse(false)
+        val maxAgeSeconds = parameters.maxAgeSeconds.getOrElse(0L)
 
         return CachedHttpResource.read(
             url = url,
             cacheDirectory = cacheDirectory,
             offline = offline,
+            maxAge = maxAgeSeconds.takeIf { it > 0 }?.let(Duration::ofSeconds),
+            refresh = parameters.refresh.getOrElse(false),
             onCacheHit = { file, is304 ->
                 if (is304) {
                     log.info("Product releases listing not modified: $url (304), reusing cached listing: $file")

@@ -293,8 +293,9 @@ internal abstract class IdeLayoutIndexService : BuildService<BuildServiceParamet
      * The hash becomes part of the cache filename so layout changes invalidate stale serialized
      * indices automatically.
      */
-    private fun fingerprint(platformPath: Path): String {
+    internal fun fingerprint(platformPath: Path): String {
         val productInfo = platformPath.productInfo()
+        val productInfoContent = ProductInfoPathResolver(platformPath).resolve().readText()
         val pluginDirectories = runCatching {
             platformPath
                 .resolve("plugins")
@@ -308,6 +309,8 @@ internal abstract class IdeLayoutIndexService : BuildService<BuildServiceParamet
             append(OperatingSystem.current().name)
             append('\n')
             append(productInfo.fullVersion)
+            append('\n')
+            append(productInfoContent)
             append('\n')
             productInfo.layout
                 .sortedBy { it.name }

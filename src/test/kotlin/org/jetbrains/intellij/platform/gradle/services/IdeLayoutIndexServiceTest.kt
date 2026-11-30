@@ -32,6 +32,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class IdeLayoutIndexServiceTest {
@@ -68,6 +69,18 @@ class IdeLayoutIndexServiceTest {
 
         assertNotNull(rebuilt.findById("com.intellij.java"))
         assertEquals(index, rebuilt)
+    }
+
+    @Test
+    fun `fingerprint changes when product metadata changes`() {
+        val platformPath = createIde()
+        val service = service()
+        val initialFingerprint = service.fingerprint(platformPath)
+        val productInfoFile = platformPath.resolve("product-info.json")
+        val productInfo = json.decodeFromString<ProductInfo>(productInfoFile.readText())
+        productInfoFile.writeText(json.encodeToString(productInfo.copy(buildNumber = "243.28142.18")))
+
+        assertNotEquals(initialFingerprint, service.fingerprint(platformPath))
     }
 
     @Test

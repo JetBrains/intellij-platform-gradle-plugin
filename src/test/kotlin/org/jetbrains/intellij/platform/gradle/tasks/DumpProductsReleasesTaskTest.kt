@@ -2,23 +2,23 @@
 
 package org.jetbrains.intellij.platform.gradle.tasks
 
+import com.sun.net.httpserver.HttpServer
+import org.jetbrains.intellij.platform.gradle.*
 import org.jetbrains.intellij.platform.gradle.Constants.Tasks
-import org.jetbrains.intellij.platform.gradle.GradleProperties
-import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
-import org.jetbrains.intellij.platform.gradle.IntelliJPluginTestBase
-import org.jetbrains.intellij.platform.gradle.buildFile
-import org.jetbrains.intellij.platform.gradle.write
-import kotlin.io.path.createDirectories
-import kotlin.io.path.exists
-import kotlin.io.path.invariantSeparatorsPathString
-import kotlin.io.path.readLines
-import kotlin.io.path.writeText
-import kotlin.test.Test
-import kotlin.test.assertContains
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import java.net.InetSocketAddress
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.io.path.*
+import kotlin.test.*
 
 class DumpProductsReleasesTaskTest : IntelliJPluginTestBase() {
+
+    private val servers = mutableListOf<HttpServer>()
+
+    @AfterTest
+    fun stopServers() {
+        servers.forEach { it.stop(0) }
+        servers.clear()
+    }
 
     @Test
     fun `dump product releases`() {
@@ -28,7 +28,7 @@ class DumpProductsReleasesTaskTest : IntelliJPluginTestBase() {
     @Test
     fun `dump product releases with IDE caching does not resolve dependencies`() {
         buildFile write //language=kotlin
-                """
+            """
                 configurations.configureEach {
                     incoming.beforeResolve {
                         error("Product release listing must not resolve dependencies: " + name)
@@ -46,9 +46,49 @@ class DumpProductsReleasesTaskTest : IntelliJPluginTestBase() {
             mapOf(
                 GradleProperties.IntellijPlatformIdesCacheEnabled.toString() to true,
                 GradleProperties.IntellijPlatformIdesCache.toString() to
-                        dir.resolve("ides-cache").invariantSeparatorsPathString,
+                    dir.resolve("ides-cache").invariantSeparatorsPathString,
             ),
         )
+    }
+
+    @Test
+    fun `dump product releases reuses recently fetched remote listings`() {
+        val requestCount = AtomicInteger()
+        val responseBody = resourceUrl("products-releases/jetbrains-product-releases-IC.json").readText()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                requestCount.incrementAndGet()
+                val bytes = responseBody.toByteArray()
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+            start()
+            servers += this
+        }
+        val listingsUrl = "http://127.0.0.1:${server.address.port}/{type}.json"
+        val projectProperties = mapOf(
+            GradleProperties.ProductsReleasesCdnBuildsUrl.toString() to listingsUrl,
+            GradleProperties.ProductsReleasesAndroidStudioUrl.toString() to
+                resourceUrl("products-releases/android-studio-releases-list.json").toString(),
+        )
+
+        build(Tasks.DUMP_PRODUCTS_RELEASES, projectProperties = projectProperties)
+        build(Tasks.DUMP_PRODUCTS_RELEASES, projectProperties = projectProperties)
+
+        val remoteListingCount = IntelliJPlatformType.entries
+            .filterNot { it == IntelliJPlatformType.AndroidStudio }
+            .map { it.code }
+            .distinct()
+            .size
+        assertEquals(remoteListingCount, requestCount.get())
+
+        build(
+            Tasks.DUMP_PRODUCTS_RELEASES,
+            projectProperties = projectProperties,
+            args = listOf("--refresh-dependencies"),
+        )
+
+        assertEquals(remoteListingCount * 2, requestCount.get())
     }
 
     private fun assertDumpProductsReleases(projectProperties: Map<String, Any> = emptyMap()) {
@@ -70,9 +110,9 @@ class DumpProductsReleasesTaskTest : IntelliJPluginTestBase() {
             Tasks.DUMP_PRODUCTS_RELEASES,
             projectProperties = mapOf(
                 GradleProperties.ProductsReleasesCdnBuildsUrl.toString() to
-                        listingsDirectory.resolve("IC.json").toUri().toString().replace("IC.json", "{type}.json"),
+                    listingsDirectory.resolve("IC.json").toUri().toString().replace("IC.json", "{type}.json"),
                 GradleProperties.ProductsReleasesAndroidStudioUrl.toString() to
-                        resourceUrl("products-releases/android-studio-releases-list.json").toString(),
+                    resourceUrl("products-releases/android-studio-releases-list.json").toString(),
             ) + projectProperties,
         )
 

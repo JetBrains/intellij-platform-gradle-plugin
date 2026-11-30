@@ -6,7 +6,11 @@ import com.sun.net.httpserver.HttpHandler
 import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -14,13 +18,7 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import kotlin.test.*
 
 class CachedHttpResourceTest {
 
@@ -127,6 +125,105 @@ class CachedHttpResourceTest {
     }
 
     @Test
+    fun `read Http resource within max age reuses cache without a request`() {
+        val requestCount = AtomicInteger()
+        val body = "cached"
+        val server = startServer { exchange ->
+            requestCount.incrementAndGet()
+            val bytes = body.toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        val url = serverUrl(server)
+
+        assertEquals(body, CachedHttpResource.read(url, cacheDir, maxAge = Duration.ofHours(1)))
+        assertEquals(body, CachedHttpResource.read(url, cacheDir, maxAge = Duration.ofHours(1)))
+
+        assertEquals(1, requestCount.get())
+    }
+
+    @Test
+    fun `read Http resource after max age revalidates and renews cache age on 304`() {
+        val requestCount = AtomicInteger()
+        val body = "cached"
+        val etag = "\"etag\""
+        val receivedEtag = AtomicReference<String?>()
+        val server = startServer { exchange ->
+            receivedEtag.set(exchange.requestHeaders.getFirst("If-None-Match"))
+            if (requestCount.incrementAndGet() == 1) {
+                exchange.responseHeaders.add("ETag", etag)
+                val bytes = body.toByteArray()
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            } else {
+                exchange.sendResponseHeaders(304, -1)
+            }
+        }
+        val url = serverUrl(server)
+        val maxAge = Duration.ofMinutes(30)
+        val cacheFile = CachedHttpResource.cacheFile(url, cacheDir)
+        assertEquals(body, CachedHttpResource.read(url, cacheDir, maxAge = maxAge))
+        val expiredAt = FileTime.from(Instant.now().minus(Duration.ofHours(1)))
+        Files.setLastModifiedTime(cacheFile, expiredAt)
+
+        assertEquals(body, CachedHttpResource.read(url, cacheDir, maxAge = maxAge))
+        assertEquals(etag, receivedEtag.get())
+        assertTrue(Files.getLastModifiedTime(cacheFile).toInstant().isAfter(expiredAt.toInstant()))
+        assertEquals(body, CachedHttpResource.read(url, cacheDir, maxAge = maxAge))
+
+        assertEquals(2, requestCount.get())
+    }
+
+    @Test
+    fun `read Http resource refresh bypasses max age`() {
+        val requestCount = AtomicInteger()
+        val body = "cached"
+        val server = startServer { exchange ->
+            requestCount.incrementAndGet()
+            val bytes = body.toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        val url = serverUrl(server)
+        val maxAge = Duration.ofHours(1)
+
+        assertEquals(body, CachedHttpResource.read(url, cacheDir, maxAge = maxAge))
+        assertEquals(body, CachedHttpResource.read(url, cacheDir, maxAge = maxAge, refresh = true))
+
+        assertEquals(2, requestCount.get())
+    }
+
+    @Test
+    fun `read Http resource error fallback does not renew cache age`() {
+        val requestCount = AtomicInteger()
+        val shouldFail = AtomicBoolean(false)
+        val body = "cached"
+        val server = startServer { exchange ->
+            requestCount.incrementAndGet()
+            if (shouldFail.get()) {
+                exchange.sendResponseHeaders(500, -1)
+            } else {
+                val bytes = body.toByteArray()
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            }
+        }
+        val url = serverUrl(server)
+        val maxAge = Duration.ofMinutes(30)
+        val cacheFile = CachedHttpResource.cacheFile(url, cacheDir)
+        assertEquals(body, CachedHttpResource.read(url, cacheDir, maxAge = maxAge))
+        val expiredAt = FileTime.from(Instant.now().minus(Duration.ofHours(1)))
+        Files.setLastModifiedTime(cacheFile, expiredAt)
+        shouldFail.set(true)
+
+        assertEquals(body, CachedHttpResource.read(url, cacheDir, maxAge = maxAge))
+        assertEquals(expiredAt, Files.getLastModifiedTime(cacheFile))
+        assertEquals(body, CachedHttpResource.read(url, cacheDir, maxAge = maxAge))
+
+        assertEquals(3, requestCount.get())
+    }
+
+    @Test
     fun `read Http resource offline returns cached content when present`() {
         val cachedBody = """{"offline":true}"""
         val url = "http://offline.local/data.json"
@@ -210,5 +307,17 @@ class CachedHttpResourceTest {
 
         val cacheFile = CachedHttpResource.cacheFile(url, cacheDir)
         assertEquals("""{"local":true}""", cacheFile.readText())
+    }
+
+    @Test
+    fun `read non-Http URL sees source changes within max age`() {
+        val localFile = tempDir.resolve("local-data.json").apply { writeText("initial") }
+        val url = localFile.toUri().toString()
+        val maxAge = Duration.ofHours(1)
+
+        assertEquals("initial", CachedHttpResource.read(url, cacheDir, maxAge = maxAge))
+        localFile.writeText("updated")
+
+        assertEquals("updated", CachedHttpResource.read(url, cacheDir, maxAge = maxAge))
     }
 }

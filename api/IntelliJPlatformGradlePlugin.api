@@ -3028,6 +3028,9 @@ public abstract class org/jetbrains/intellij/platform/gradle/tasks/DumpBundledMo
 	public fun <init> ()V
 	public final fun dumpBundledModules ()V
 	public abstract fun getIdeLayoutIndexCacheDirectory ()Lorg/gradle/api/file/DirectoryProperty;
+	public abstract synthetic fun getIntelliJPlatformConfiguration ()Lorg/gradle/api/file/ConfigurableFileCollection;
+	public abstract synthetic fun getIntelliJPlatformPluginConfiguration ()Lorg/gradle/api/file/ConfigurableFileCollection;
+	public abstract synthetic fun getIntelliJPlatformTestRuntimeFixClasspathConfiguration ()Lorg/gradle/api/file/ConfigurableFileCollection;
 	public abstract fun getOutputFile ()Lorg/gradle/api/file/RegularFileProperty;
 	public fun getPlatformPath ()Ljava/nio/file/Path;
 	public fun getProductInfo ()Lorg/jetbrains/intellij/platform/gradle/models/ProductInfo;
@@ -3043,6 +3046,9 @@ public abstract class org/jetbrains/intellij/platform/gradle/tasks/DumpBundledPl
 	public fun <init> ()V
 	public final fun dumpBundledPlugins ()V
 	public abstract fun getIdeLayoutIndexCacheDirectory ()Lorg/gradle/api/file/DirectoryProperty;
+	public abstract synthetic fun getIntelliJPlatformConfiguration ()Lorg/gradle/api/file/ConfigurableFileCollection;
+	public abstract synthetic fun getIntelliJPlatformPluginConfiguration ()Lorg/gradle/api/file/ConfigurableFileCollection;
+	public abstract synthetic fun getIntelliJPlatformTestRuntimeFixClasspathConfiguration ()Lorg/gradle/api/file/ConfigurableFileCollection;
 	public abstract fun getOutputFile ()Lorg/gradle/api/file/RegularFileProperty;
 	public fun getPlatformPath ()Ljava/nio/file/Path;
 	public fun getProductInfo ()Lorg/jetbrains/intellij/platform/gradle/models/ProductInfo;
