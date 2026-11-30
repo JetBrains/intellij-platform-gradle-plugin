@@ -67,7 +67,7 @@ object UnitTests : BuildType({
                 "testGradleVersion",
                 listOf(
                     value("9.0.0"),
-                    value("9.9.2"),
+                    value("9.9.3"),
                     value("nightly"),
                 ),
             )
