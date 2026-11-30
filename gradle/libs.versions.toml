@@ -1,6 +1,6 @@
 [versions]
 # libraries
-ddPlist = "1.30"
+ddPlist = "1.31"
 intellijStructure = "3.335"
 intellijPluginRepositoryRestClient = "2.0.51"
 kotlinxSerialization = "1.13.0"
