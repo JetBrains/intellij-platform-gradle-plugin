@@ -9,11 +9,13 @@ import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.*
+import org.gradle.api.tasks.options.Option
 import org.gradle.kotlin.dsl.named
 import org.jetbrains.intellij.platform.gradle.Constants.Plugin
 import org.jetbrains.intellij.platform.gradle.Constants.Tasks
 import org.jetbrains.intellij.platform.gradle.extensions.IntelliJPlatformExtension
 import org.jetbrains.intellij.platform.gradle.utils.*
+import org.jetbrains.intellij.pluginRepository.PluginRepository
 import org.jetbrains.intellij.pluginRepository.PluginRepositoryFactory
 import org.jetbrains.intellij.pluginRepository.model.ProductFamily
 import org.jetbrains.intellij.pluginRepository.model.StringPluginId
@@ -72,6 +74,16 @@ abstract class PublishPluginTask : DefaultTask() {
     abstract val channels: ListProperty<String>
 
     /**
+     * Controls publishing when the packaged plugin version already exists in a destination channel.
+     *
+     * Default value: [IntelliJPlatformExtension.Publishing.existingVersionStrategy]
+     */
+    @get:Input
+    @get:Optional
+    @get:Option(option = "existing-version-strategy", description = "How to handle existing plugin versions: fail (default) or skip.")
+    abstract val existingVersionStrategy: Property<ExistingVersionStrategy>
+
+    /**
      * Publishes the plugin update and marks it a [hidden](https://plugins.jetbrains.com/docs/marketplace/hidden-plugin.html) to prevent public visibility after approval.
      *
      * Default value: [IntelliJPlatformExtension.Publishing.hidden]
@@ -104,6 +116,11 @@ abstract class PublishPluginTask : DefaultTask() {
         val useIdeServices = ideServices.get()
         val isHidden = hidden.get()
         val resolvedChannels = channels.get()
+        val skipExisting = existingVersionStrategy.orNull == ExistingVersionStrategy.SKIP
+        if (skipExisting && useIdeServices) {
+            throw GradleException("existingVersionStrategy=SKIP is not supported for IDE Services")
+        }
+
         val repositoryClient = when (useIdeServices) {
             true -> PluginRepositoryFactory.createWithImplementationClass(
                 resolvedHost,
@@ -115,22 +132,38 @@ abstract class PublishPluginTask : DefaultTask() {
             false -> PluginRepositoryFactory.create(resolvedHost, resolvedToken)
         }
 
+        val confirmedByVersion = mutableMapOf<Pair<StringPluginId, String>, MutableSet<String>>()
         paths.forEach { path ->
-            val pluginId = withIdePluginManager(temporaryDir.toPath()) {
-                it.safelyCreatePlugin(path, suppressPluginProblems = false).getOrThrow().pluginId
+            val (pluginId, pluginVersion) = withIdePluginManager(temporaryDir.toPath()) { manager ->
+                val plugin = manager.safelyCreatePlugin(path, suppressPluginProblems = false).getOrThrow()
+                val id = requireNotNull(plugin.pluginId) { "Missing plugin ID in '$path'" }
+                val version = if (skipExisting) requireNotNull(plugin.pluginVersion) { "Missing plugin version in '$path'" } else null
+                id to version
+            }
+            val confirmedChannels = pluginVersion?.let { version ->
+                confirmedByVersion.getOrPut(pluginId to version) {
+                    repositoryClient.findConfirmedChannels(pluginId, version)
+                }
             }
 
-            resolvedChannels.forEach { channel ->
+            for (channel in resolvedChannels) {
+                val uploadChannel = channel.takeUnless { it == "default" }
+                if (confirmedChannels != null && uploadChannel.orEmpty() in confirmedChannels) {
+                    log.lifecycle("Skipping plugin '$pluginId' version '$pluginVersion': already present in channel '$channel'")
+                    continue
+                }
+
                 log.info("Uploading plugin '$pluginId' from '$path' to '$resolvedHost', channel: '$channel'")
                 try {
                     repositoryClient.uploader.uploadUpdateByXmlIdAndFamily(
-                        id = pluginId as StringPluginId,
+                        id = pluginId,
                         family = ProductFamily.INTELLIJ,
                         file = path.toFile(),
-                        channel = channel.takeIf { it != "default" },
+                        channel = uploadChannel,
                         notes = null,
                         isHidden = isHidden,
                     )
+                    confirmedChannels?.add(uploadChannel.orEmpty())
                     log.info("Uploaded successfully")
                 } catch (exception: Exception) {
                     if (useIdeServices && exception.isIdeServicesUploadResponseParsingFailure()) {
@@ -142,6 +175,15 @@ abstract class PublishPluginTask : DefaultTask() {
                 }
             }
         }
+    }
+
+    private fun PluginRepository.findConfirmedChannels(pluginId: StringPluginId, version: String) = try {
+        pluginUpdateManager.getUpdatesByVersionAndFamily(pluginId, version, ProductFamily.INTELLIJ)
+            .asSequence()
+            .filter { it.version == version }
+            .mapNotNullTo(mutableSetOf()) { it.channel }
+    } catch (exception: Exception) {
+        throw GradleException("Failed to look up plugin '$pluginId' version '$version': ${exception.message}", exception)
     }
 
     private fun Throwable.isIdeServicesUploadResponseParsingFailure(): Boolean {
@@ -156,6 +198,15 @@ abstract class PublishPluginTask : DefaultTask() {
     init {
         group = Plugin.GROUP_NAME
         description = "Publishes the plugin to the remote plugins repository."
+    }
+
+    /** Strategy for publishing an archive to a channel that already contains its plugin version. */
+    enum class ExistingVersionStrategy {
+        /** Upload without a lookup and propagate any rejection from the repository. */
+        FAIL,
+
+        /** Skip only if Marketplace confirms the packaged plugin ID and exact version in the channel, without comparing archive contents. */
+        SKIP,
     }
 
     companion object : Registrable {
@@ -173,6 +224,7 @@ abstract class PublishPluginTask : DefaultTask() {
                 host.convention(publishingProvider.flatMap { it.host })
                 ideServices.convention(publishingProvider.flatMap { it.ideServices })
                 channels.convention(publishingProvider.flatMap { it.channels })
+                existingVersionStrategy.convention(publishingProvider.flatMap { it.existingVersionStrategy })
                 hidden.convention(publishingProvider.flatMap { it.hidden })
 
                 archiveFiles.from(

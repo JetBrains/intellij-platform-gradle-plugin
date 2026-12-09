@@ -39,6 +39,7 @@ import org.jetbrains.intellij.platform.gradle.services.RequestedIntelliJPlatform
 import org.jetbrains.intellij.platform.gradle.tasks.BuildSearchableOptionsTask
 import org.jetbrains.intellij.platform.gradle.tasks.PatchPluginXmlTask
 import org.jetbrains.intellij.platform.gradle.tasks.PublishPluginTask
+import org.jetbrains.intellij.platform.gradle.tasks.PublishPluginTask.ExistingVersionStrategy
 import org.jetbrains.intellij.platform.gradle.tasks.SignPluginTask
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask.*
 import org.jetbrains.intellij.platform.gradle.tasks.aware.PluginVerifierAware
@@ -669,6 +670,17 @@ abstract class IntelliJPlatformExtension @Inject constructor(
         val channels: ListProperty<String>
 
         /**
+         * Controls publishing when the packaged plugin version already exists in a destination channel.
+         * [ExistingVersionStrategy.SKIP] is supported for JetBrains Marketplace, not IDE Services.
+         * Override for one run with `publishPlugin --existing-version-strategy=skip`.
+         *
+         * Default value: [ExistingVersionStrategy.FAIL]
+         *
+         * @see PublishPluginTask.existingVersionStrategy
+         */
+        val existingVersionStrategy: Property<ExistingVersionStrategy>
+
+        /**
          * Specifies if the IDE Services plugin repository service should be used.
          *
          * Default value: `false`
@@ -694,6 +706,7 @@ abstract class IntelliJPlatformExtension @Inject constructor(
                     token.convention(project.providers.environmentVariable(EnvironmentVariables.PUBLISH_TOKEN))
                     ideServices.convention(false)
                     channels.convention(listOf("default"))
+                    existingVersionStrategy.convention(ExistingVersionStrategy.FAIL)
                     hidden.convention(false)
                 }
         }

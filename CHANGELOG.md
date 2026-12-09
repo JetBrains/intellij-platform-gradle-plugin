@@ -2,6 +2,10 @@
 
 ## [next]
 
+### Added
+
+- Retry Marketplace publishing with `intellijPlatform.publishing.existingVersionStrategy = PublishPluginTask.ExistingVersionStrategy.SKIP` or `./gradlew publishPlugin --existing-version-strategy=skip`. This skips channels that already have the packaged plugin ID and exact version. The default, `FAIL`, still uploads without a lookup. JetBrains/intellij-platform-gradle-plugin#2297
+
 ## [2.20.1] - 2026-11-09
 
 ### Changed
