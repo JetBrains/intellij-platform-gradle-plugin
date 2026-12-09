@@ -2,6 +2,8 @@
 
 ## [next]
 
+## [2.20.1] - 2026-11-09
+
 ### Changed
 
 - Make bundled plugin and module dumps up to date from a compact IDE layout fingerprint, and reuse DevKit release listings for six hours unless `--refresh-dependencies` is requested.
@@ -1936,7 +1938,8 @@ The `2.0.0` release is completely rewritten. Please see [documentation page](htt
 
 - Support for attaching IntelliJ sources in IDEA
 
-[next]: https://github.com/JetBrains/intellij-platform-gradle-plugin/compare/v2.20.0...HEAD
+[next]: https://github.com/JetBrains/intellij-platform-gradle-plugin/compare/v2.20.1...HEAD
+[2.20.1]: https://github.com/JetBrains/intellij-platform-gradle-plugin/compare/v2.20.0...v2.20.1
 [2.20.0]: https://github.com/JetBrains/intellij-platform-gradle-plugin/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/JetBrains/intellij-platform-gradle-plugin/compare/v2.18.1...v2.19.0
 [2.18.1]: https://github.com/JetBrains/intellij-platform-gradle-plugin/compare/v2.18.0...v2.18.1
