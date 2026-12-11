@@ -1,6 +1,6 @@
 name: Build
 on:
-  # Trigger the workflow on pushes to only the 'master' branch (this avoids duplicate checks being run, e.g., for dependabot pull requests)
+  # Trigger the workflow on pushes to only the 'main' branch (this avoids duplicate checks being run, e.g., for dependabot pull requests)
   push:
     branches: [ 'main' ]
     paths-ignore: [ '**.md', '.teamcity/**' ]
@@ -20,62 +20,34 @@ jobs:
     name: Gradle Validation
     uses: ./.github/workflows/reusable-gradleValidation.yml
 
-  primeUbuntuIntellijPlatformTestCache:
-    name: Prime IntelliJ Platform test cache @ ubuntu-latest
+  ubuntuTests:
+    name: Ubuntu
     needs: gradleValidation
-    uses: ./.github/workflows/reusable-prime-intellij-platform-test-cache.yml
+    uses: ./.github/workflows/reusable-tests.yml
     secrets: inherit
+    permissions: &testPermissions
+      contents: read
+      checks: write
     with:
-      gradleVersion: "9.9.3"
       os: ubuntu-latest
 
-  primeWindowsIntellijPlatformTestCache:
-    name: Prime IntelliJ Platform test cache @ windows-latest
+  windowsTests:
+    name: Windows
     needs: gradleValidation
-    uses: ./.github/workflows/reusable-prime-intellij-platform-test-cache.yml
+    uses: ./.github/workflows/reusable-tests.yml
     secrets: inherit
+    permissions: *testPermissions
     with:
-      gradleVersion: "9.9.3"
       os: windows-latest
 
-  primeMacosIntellijPlatformTestCache:
-    name: Prime IntelliJ Platform test cache @ macos-latest
+  macosTests:
+    name: macOS
     needs: gradleValidation
-    uses: ./.github/workflows/reusable-prime-intellij-platform-test-cache.yml
+    uses: ./.github/workflows/reusable-tests.yml
     secrets: inherit
+    permissions: *testPermissions
     with:
-      gradleVersion: "9.9.3"
       os: macos-latest
-
-  unitTests:
-    name: Unit Tests
-    needs:
-      - gradleValidation
-      - primeUbuntuIntellijPlatformTestCache
-      - primeWindowsIntellijPlatformTestCache
-      - primeMacosIntellijPlatformTestCache
-    uses: ./.github/workflows/reusable-unitTests.yml
-    secrets: inherit
-    permissions:
-      checks: write
-
-  integrationTests:
-    name: Integration Tests
-    needs:
-      - gradleValidation
-      - primeUbuntuIntellijPlatformTestCache
-      - primeWindowsIntellijPlatformTestCache
-      - primeMacosIntellijPlatformTestCache
-    uses: ./.github/workflows/reusable-integrationTests.yml
-    secrets: inherit
-
-  #  integrationTestsEAP:
-  #    name: Integration Tests EAP
-  #    needs: gradleValidation
-  #    uses: ./.github/workflows/reusable-integrationTests.yml
-  #    secrets: inherit
-  #    with:
-  #      platformVersion: 222-EAP-SNAPSHOT
 
   codeInspection:
     name: Code Inspection
@@ -85,18 +57,8 @@ jobs:
   build:
     name: Build
     needs: gradleValidation
-    # - integrationTests
-    # - integrationTestsEAP
-    # - codeInspection
     runs-on: ubuntu-latest
     steps:
-
-      # Free GitHub Actions Environment Disk Space
-      - name: Maximize Build Space
-        uses: jlumbroso/free-disk-space@v2.0.0
-        with:
-          preinstalled-runtimes: false
-          large-packages: false
 
       - name: Fetch Sources
         uses: actions/checkout@v7
@@ -125,10 +87,12 @@ jobs:
   # If accepted and published, the release workflow would be triggered
   releaseDraft:
     name: Release Draft
-    if: github.event_name != 'pull_request'
-    needs:
-      - build
-      - unitTests
+    needs: [ build, ubuntuTests, windowsTests, macosTests ]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && needs.build.result == 'success' &&
+      needs.ubuntuTests.outputs.unitTestsResult == 'success' &&
+      needs.windowsTests.outputs.unitTestsResult == 'success' &&
+      needs.macosTests.outputs.unitTestsResult == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

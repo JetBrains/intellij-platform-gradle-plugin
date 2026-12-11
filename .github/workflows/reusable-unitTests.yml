@@ -1,17 +1,22 @@
 name: Reusable Unit Tests
 
-on: [ workflow_call ]
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
 
 jobs:
   unitTests:
-    name: Gradle ${{ matrix.gradleVersion }} @ ${{ matrix.os }}
+    name: Gradle ${{ matrix.gradleVersion }}
     uses: ./.github/workflows/reusable-single-unitTest.yml
     secrets: inherit
     permissions:
       checks: write
     with:
       gradleVersion: ${{ matrix.gradleVersion }}
-      os: ${{ matrix.os }}
+      os: ${{ inputs.os }}
       cacheReadOnly: true
 
     strategy:
@@ -21,7 +26,3 @@ jobs:
           - "9.0.0"
           - "9.9.3"
           - "nightly"
-        os:
-          - windows-latest
-          - ubuntu-latest
-          - macos-latest

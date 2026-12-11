@@ -5,15 +5,9 @@ on: [ workflow_call ]
 jobs:
   codeInspection:
     name: Code Inspection
+    if: ${{ false }}  # Disabled for now
     runs-on: ubuntu-latest
     steps:
-
-      # Free GitHub Actions Environment Disk Space
-      - name: Maximize Build Space
-        uses: jlumbroso/free-disk-space@v2.0.0
-        with:
-          preinstalled-runtimes: false
-          large-packages: false
 
       - name: Fetch Sources
         uses: actions/checkout@v7
@@ -22,4 +16,3 @@ jobs:
 
       - name: Qodana - Code Inspection
         uses: JetBrains/qodana-action@v2026.3.2
-        if: ${{ false }}  # disable for now

@@ -6,6 +6,10 @@
 
 - Retry Marketplace publishing with `intellijPlatform.publishing.existingVersionStrategy = PublishPluginTask.ExistingVersionStrategy.SKIP` or `./gradlew publishPlugin --existing-version-strategy=skip`. This skips channels that already have the packaged plugin ID and exact version. The default, `FAIL`, still uploads without a lookup. JetBrains/intellij-platform-gradle-plugin#2297
 
+### Changed
+
+- Start CI tests as soon as their own OS cache is ready, and skip cache downloads during priming when both test caches are warm. Pull requests still run the full Gradle and OS matrix.
+
 ## [2.20.1] - 2026-11-09
 
 ### Changed

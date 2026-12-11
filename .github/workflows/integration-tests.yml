@@ -8,47 +8,18 @@ jobs:
     name: Gradle Validation
     uses: ./.github/workflows/reusable-gradleValidation.yml
 
-  primeUbuntuIntellijPlatformTestCache:
-    name: Prime IntelliJ Platform test cache @ ubuntu-latest
-    needs: gradleValidation
-    uses: ./.github/workflows/reusable-prime-intellij-platform-test-cache.yml
-    secrets: inherit
-    with:
-      gradleVersion: "9.9.3"
-      os: ubuntu-latest
-
-  primeWindowsIntellijPlatformTestCache:
-    name: Prime IntelliJ Platform test cache @ windows-latest
-    needs: gradleValidation
-    uses: ./.github/workflows/reusable-prime-intellij-platform-test-cache.yml
-    secrets: inherit
-    with:
-      gradleVersion: "9.9.3"
-      os: windows-latest
-
-  primeMacosIntellijPlatformTestCache:
-    name: Prime IntelliJ Platform test cache @ macos-latest
-    needs: gradleValidation
-    uses: ./.github/workflows/reusable-prime-intellij-platform-test-cache.yml
-    secrets: inherit
-    with:
-      gradleVersion: "9.9.3"
-      os: macos-latest
-
   integrationTests:
-    name: Integration Tests
-    needs:
-      - gradleValidation
-      - primeUbuntuIntellijPlatformTestCache
-      - primeWindowsIntellijPlatformTestCache
-      - primeMacosIntellijPlatformTestCache
-    uses: ./.github/workflows/reusable-integrationTests.yml
+    name: Integration Tests @ ${{ matrix.os }}
+    needs: gradleValidation
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest, macos-latest ]
+    uses: ./.github/workflows/reusable-tests.yml
     secrets: inherit
-
-#  integrationTestsEAP:
-#    name: Integration Tests EAP
-#    needs: gradleValidation
-#    uses: ./.github/workflows/reusable-integrationTests.yml
-#    secrets: inherit
-#    with:
-#      platformVersion: 222-EAP-SNAPSHOT
+    permissions:
+      contents: read
+      checks: write
+    with:
+      os: ${{ matrix.os }}
+      runUnitTests: false

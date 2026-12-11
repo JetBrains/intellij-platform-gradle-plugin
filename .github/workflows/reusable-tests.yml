@@ -1,0 +1,45 @@
+name: Tests by OS
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+      runUnitTests:
+        type: boolean
+        default: true
+    outputs:
+      unitTestsResult:
+        description: Unit test matrix result, independent of integration tests
+        # Read the whole job to get its result: https://github.com/actions/runner/issues/2495
+        value: ${{ fromJSON(toJSON(jobs.unitTests)).result }}
+
+jobs:
+  primeCache:
+    uses: ./.github/workflows/reusable-prime-intellij-platform-test-cache.yml
+    secrets: inherit
+    with:
+      os: ${{ inputs.os }}
+      gradleVersion: "9.9.3"
+
+  unitTests:
+    name: Unit Tests
+    if: inputs.runUnitTests
+    needs: primeCache
+    uses: ./.github/workflows/reusable-unitTests.yml
+    secrets: inherit
+    permissions:
+      checks: write
+    with:
+      os: ${{ inputs.os }}
+
+  integrationTests:
+    name: Integration Tests
+    needs: primeCache
+    uses: ./.github/workflows/reusable-integrationTests.yml
+    secrets: inherit
+    permissions:
+      contents: read
+    with:
+      os: ${{ inputs.os }}

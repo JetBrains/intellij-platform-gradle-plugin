@@ -1,0 +1,63 @@
+name: Set up test environment
+description: Prepare the runner and restore the shared test caches, or just probe their exact keys.
+inputs:
+  gradle-version:
+    description: Gradle version used by the TestKit builds
+    required: true
+  cache-read-only:
+    description: Use the setup-gradle cache in read-only mode
+    default: 'true'
+  lookup-only:
+    description: Only check the exact cache keys, without setting up the runner or downloading caches
+    default: 'false'
+outputs:
+  cache-hit:
+    description: Whether both caches matched their exact keys
+    value: ${{ steps.intellij-platform-cache.outputs.cache-hit == 'true' && steps.gradle-testkit-cache.outputs.cache-hit == 'true' }}
+  intellij-platform-save-key:
+    description: Primary IntelliJ Platform cache key, empty on an exact hit
+    value: ${{ steps.intellij-platform-cache.outputs.cache-hit != 'true' && steps.intellij-platform-cache.outputs.cache-primary-key || '' }}
+  testkit-save-key:
+    description: Primary TestKit cache key, empty on an exact hit
+    value: ${{ steps.gradle-testkit-cache.outputs.cache-hit != 'true' && steps.gradle-testkit-cache.outputs.cache-primary-key || '' }}
+
+runs:
+  using: composite
+  steps:
+    - name: Maximize Build Space
+      if: inputs.lookup-only != 'true' && runner.os == 'Linux'
+      uses: jlumbroso/free-disk-space@v2.0.0
+      with:
+        preinstalled-runtimes: false
+        large-packages: false
+
+    - name: Setup Java
+      if: inputs.lookup-only != 'true'
+      uses: actions/setup-java@v6
+      with:
+        distribution: zulu
+        java-version: 21
+
+    - name: Setup Gradle
+      if: inputs.lookup-only != 'true'
+      uses: gradle/actions/setup-gradle@v6.4.1
+      with:
+        cache-read-only: ${{ inputs.cache-read-only }}
+
+    - name: IntelliJ Platform test cache
+      id: intellij-platform-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: .gradle/testGradleHome/.intellijPlatform
+        key: test-gradle-home-v5-intellij-platform-${{ runner.os }}-${{ hashFiles('gradle.properties', 'build.gradle.kts', 'gradle/libs.versions.toml', 'src/test/**/*.kt', 'src/test/resources/**', 'src/testFixtures/**/*.kt', 'src/integrationTest/**/*.kt', 'src/integrationTest/resources/**') }}
+        restore-keys: ${{ inputs.lookup-only != 'true' && format('test-gradle-home-v5-intellij-platform-{0}-', runner.os) || '' }}
+        lookup-only: ${{ inputs.lookup-only }}
+
+    - name: Gradle TestKit cache
+      id: gradle-testkit-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: .gradle/testGradleHome/.testKit
+        key: test-gradle-home-v2-testkit-${{ runner.os }}-${{ inputs.gradle-version }}-${{ hashFiles('gradle.properties', 'build.gradle.kts', 'gradle/libs.versions.toml') }}
+        restore-keys: ${{ inputs.lookup-only != 'true' && format('test-gradle-home-v2-testkit-{0}-', runner.os) || '' }}
+        lookup-only: ${{ inputs.lookup-only }}

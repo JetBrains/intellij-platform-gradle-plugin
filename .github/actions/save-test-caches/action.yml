@@ -1,0 +1,39 @@
+name: Save test caches
+description: Save nonempty test caches for which setup returned a primary key.
+inputs:
+  intellij-platform-save-key:
+    description: Primary IntelliJ Platform cache key, empty to skip
+    default: ''
+  testkit-save-key:
+    description: Primary TestKit cache key, empty to skip
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Check for nonempty cache directories
+      id: nonempty
+      if: ${{ !cancelled() && (inputs.intellij-platform-save-key != '' || inputs.testkit-save-key != '') }}
+      shell: bash
+      run: |
+        shopt -s dotglob nullglob
+        for cache in intellijPlatform testKit; do
+          entries=(".gradle/testGradleHome/.$cache"/*)
+          if (( ${#entries[@]} > 0 )); then
+            echo "$cache=true" >> "$GITHUB_OUTPUT"
+          fi
+        done
+
+    - name: Save IntelliJ Platform test cache
+      if: ${{ !cancelled() && inputs.intellij-platform-save-key != '' && steps.nonempty.outputs.intellijPlatform == 'true' }}
+      uses: actions/cache/save@v6
+      with:
+        path: .gradle/testGradleHome/.intellijPlatform
+        key: ${{ inputs.intellij-platform-save-key }}
+
+    - name: Save Gradle TestKit cache
+      if: ${{ !cancelled() && inputs.testkit-save-key != '' && steps.nonempty.outputs.testKit == 'true' }}
+      uses: actions/cache/save@v6
+      with:
+        path: .gradle/testGradleHome/.testKit
+        key: ${{ inputs.testkit-save-key }}
