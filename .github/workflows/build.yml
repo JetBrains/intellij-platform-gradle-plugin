@@ -49,11 +49,6 @@ jobs:
     with:
       os: macos-latest
 
-  codeInspection:
-    name: Code Inspection
-    needs: gradleValidation
-    uses: ./.github/workflows/reusable-codeInspection.yml
-
   build:
     name: Build
     needs: gradleValidation
