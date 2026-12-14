@@ -127,7 +127,7 @@ abstract class IntelliJPlatformSdkTask : AgentReportTask(), IntelliJPlatformVers
         override fun register(project: Project) = project.registerAgentReportTask<IntelliJPlatformSdkTask>(Tasks.INTELLIJ_PLATFORM_SDK) {
             val compileJavaTaskProvider = project.tasks.named<JavaCompile>(Tasks.External.COMPILE_JAVA)
 
-            rootProjectDirectory.convention(project.rootProject.layout.projectDirectory)
+            rootProjectDirectory.convention(project.layout.dir(project.provider { project.rootDir }))
             ideLayoutIndexService.convention(project.gradle.registerClassLoaderScopedBuildService(IdeLayoutIndexService::class))
             ideLayoutIndexCacheDirectory.convention(project.layout.dir(project.provider {
                 project.providers.intellijPlatformIdeLayoutIndicesCachePath(project.rootProjectPath).get().toFile()
