@@ -93,4 +93,17 @@ class IntelliJPlatformSdkTaskTest : IntelliJPluginTestBase() {
         build(Tasks.INTELLIJ_PLATFORM_SDK, "--owner=there-is-no-owner-9385", "--output=build/custom reports/sdk.json", args = listOf("--offline"))
         assertTrue(report("build/custom reports/sdk.json").getValue("data").jsonObject.getValue("owners").jsonArray.isEmpty())
     }
+
+    @Test
+    fun `realizing the task in a subproject under Isolated Projects`() {
+        val rootBuildFile = dir.resolve("build.gradle.kts")
+        // The wrapper task exists only in the root project.
+        dir.resolve("plugin").createDirectories().resolve("build.gradle.kts")
+            .writeText(rootBuildFile.readText().replace(Regex("""tasks \{\s*wrapper \{[^}]*}\s*}"""), ""))
+        rootBuildFile.writeText("")
+        dir.resolve("settings.gradle.kts").appendText("\ninclude(\"plugin\")")
+        dir.resolve("gradle.properties").appendText("\norg.gradle.unsafe.isolated-projects=true")
+
+        build("tasks", "--all")
+    }
 }

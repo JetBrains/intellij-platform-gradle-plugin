@@ -10,6 +10,10 @@
 
 - Start CI tests as soon as their own OS cache is ready, and skip cache downloads during priming when both test caches are warm. Pull requests still run the full Gradle and OS matrix.
 
+### Fixed
+
+- Fix `intellijPlatformSdk` failing to register in a subproject under Isolated Projects.
+
 ## [2.20.1] - 2026-11-09
 
 ### Changed
