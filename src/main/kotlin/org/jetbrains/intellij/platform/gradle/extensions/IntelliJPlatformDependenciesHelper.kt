@@ -1110,11 +1110,35 @@ class IntelliJPlatformDependenciesHelper(
             runCatching { type.validateVersion(version) }.onFailure { log.error(it.message.orEmpty()) }
 
             when {
-                productMode == ProductMode.FRONTEND -> createIntelliJPlatformInstaller(IntelliJPlatformType.JetBrainsClient, version)
+                productMode == ProductMode.FRONTEND -> createJetBrainsClientInstaller(type, version)
                 useInstaller -> createIntelliJPlatformInstaller(type, version)
                 else -> createIntelliJPlatform(type, version)
             }
         }
+
+    private fun createJetBrainsClientInstaller(type: IntelliJPlatformType, version: String): Dependency {
+        val installer = requireNotNull(IntelliJPlatformType.JetBrainsClient.installer)
+        val requested = version.toVersion()
+        val build = when {
+            requested.isBuildNumber() && type != IntelliJPlatformType.AndroidStudio -> version
+            else -> productReleasesService.get().resolve(type, requested).orNull?.platformBuild?.toString()
+        }
+        requireNotNull(build) {
+            when {
+                offline -> offlineResolutionErrorMessage("${type.installer ?: type.maven}:$version")
+                else -> "Couldn't resolve the $type build number for version '$version' required by JetBrains Client."
+            }
+        }
+
+        val artifact = providers.currentVariant().get().jetBrainsClientArtifact(build.removePrefix("${type.code}-"))
+        return dependencyFactory.create(
+            installer.groupId,
+            installer.artifactId,
+            artifact.downloadLinkVersion,
+            artifact.classifier,
+            artifact.extension,
+        )
+    }
 
     /**
      * Creates a [Dependency] using a Jar file resolved in [platformPath] with [path].
@@ -1975,4 +1999,14 @@ internal fun ProductInfo.testRuntimeClasspath(platformPath: Path) = layout
 internal fun IdeLayoutIndex.Entry.resolvePublicationPaths(platformPath: Path) = when {
     isModule -> resolveClasspath(platformPath)
     else -> resolveArtifactPath(platformPath)?.let(::listOf) ?: resolveClasspath(platformPath)
+}
+
+internal fun Variant.jetBrainsClientArtifact(build: String): ProductRelease.Download.Artifact {
+    val classifier = "aarch64".takeIf { arch == "arm64" }
+    return when (os) {
+        "linux" -> ProductRelease.Download.Artifact(build, classifier, "tar.gz")
+        "mac" -> ProductRelease.Download.Artifact(build, classifier, "sit")
+        "windows" -> ProductRelease.Download.Artifact(build, "jbr.win", "zip")
+        else -> throw GradleException("Unsupported operating system: $os")
+    }
 }
