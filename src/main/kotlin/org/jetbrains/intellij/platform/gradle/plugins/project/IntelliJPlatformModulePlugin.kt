@@ -274,6 +274,9 @@ abstract class IntelliJPlatformModulePlugin : Plugin<Project> {
                 resolutionStrategy.dependencySubstitution {
                     all {
                         val selector = requested as? ProjectComponentSelector ?: return@all
+                        // Explicit capabilities (e.g. test fixtures) select their own variant.
+                        // Do not force composed JARs on those variants.
+                        if (selector.capabilitySelectors.isNotEmpty()) return@all
                         if (selector.buildPath != currentBuildPath || targets.none { selector.projectPath in it }) {
                             return@all
                         }

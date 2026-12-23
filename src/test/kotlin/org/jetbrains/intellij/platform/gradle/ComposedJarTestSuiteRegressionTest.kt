@@ -14,7 +14,7 @@ class ComposedJarTestSuiteRegressionTest : IntelliJPluginTestBase() {
         settingsFile overwrite //language=kotlin
                 """
                 rootProject.name = "projectName"
-                include("lib", "first", "pinned", "late", "control", "replacement")
+                include("lib", "first", "pinned", "late", "control", "replacement", "fixtures")
                 """.trimIndent()
 
         for (module in listOf("lib", "first", "pinned", "late", "control", "replacement")) {
@@ -46,6 +46,17 @@ class ComposedJarTestSuiteRegressionTest : IntelliJPluginTestBase() {
                     """.trimIndent()
         }
 
+        dir.resolve("fixtures/build.gradle.kts") write //language=kotlin
+                """
+                plugins { `java-test-fixtures` }
+
+                configurations.named("testFixturesRuntimeElements") {
+                    attributes {
+                        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named("fixture-jar"))
+                    }
+                }
+                """.trimIndent()
+
         buildFile overwrite //language=kotlin
                 """
                 plugins {
@@ -57,6 +68,12 @@ class ComposedJarTestSuiteRegressionTest : IntelliJPluginTestBase() {
                     // The main dependency gets its attributes directly, outside the test configurations.
                     implementation(project(":control"))
                     testImplementation(project(":first"))
+                    // A capability-specific variant can require its own library elements.
+                    testImplementation(testFixtures(project(":fixtures")) as ModuleDependency) {
+                        attributes {
+                            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named("fixture-jar"))
+                        }
+                    }
                     testImplementation(project(":pinned", "runtimeElements"))
                     // Same project as the suite dependency, but with an explicit target.
                     testCompileOnly(project(":lib", "runtimeElements"))
@@ -138,6 +155,7 @@ class ComposedJarTestSuiteRegressionTest : IntelliJPluginTestBase() {
             assertFalse(output.contains("Mutating dependency project ':lib' after it has been finalized"))
             val artifacts = output.lineSequence().filter { it.startsWith("Test artifact: ") }
                 .map { it.substringAfter("Test artifact: ") }.toList()
+            assertTrue("fixtures-test-fixtures.jar" in artifacts, artifacts.toString())
             assertTrue("control-composed.jar" in artifacts, artifacts.toString())
             assertTrue("lib-composed.jar" in artifacts, artifacts.toString())
             assertTrue("late-composed.jar" in artifacts, artifacts.toString())
