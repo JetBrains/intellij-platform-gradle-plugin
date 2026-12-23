@@ -2,7 +2,6 @@
 
 package org.jetbrains.intellij.platform.gradle.extensions
 
-import org.gradle.internal.os.OperatingSystem
 import org.jetbrains.intellij.platform.gradle.*
 import org.jetbrains.intellij.platform.gradle.Constants.Constraints
 import org.jetbrains.intellij.platform.gradle.Constants.Tasks
@@ -15,6 +14,7 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.test.Ignore
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class IntelliJPlatformDependenciesExtensionTest : IntelliJPluginTestBase() {
 
@@ -45,12 +45,30 @@ class IntelliJPlatformDependenciesExtensionTest : IntelliJPluginTestBase() {
     }
 
     @Test
-    fun `create frontend dependency resolves JetBrains Client installer`() {
-        val buildNumber = "251.28774.11"
-        val artifact = currentJetBrainsClientArtifact(buildNumber)
+    fun `frontend resolves JetBrains Client build from the requested IDE release`() {
+        Files.writeString(
+            dir.resolve("releases-IU.json"),
+            """[{"code":"IIU","releases":[{"type":"release","version":"2026.3.2","build":"263.9005.84"}]}]""",
+        )
+        assertFrontendDependency("IU", "2026.3.2", "263.9005.84")
+    }
+
+    @Test
+    fun `frontend accepts a build number without release metadata`() {
+        assertFrontendDependency("IU", "263.9005.84", "263.9005.84")
+    }
+
+    @Test
+    fun `frontend resolves the platform build from an explicit Android Studio build`() {
+        assertFrontendDependency("AI", "AI-233.14475.28.2331.11543046", "233.14475.28")
+    }
+
+    private fun assertFrontendDependency(type: String, version: String, buildNumber: String) {
+        val variant = currentVariant(System.getProperty("os.name"), System.getProperty("os.arch"))
+        val fileName = clientFileNames(buildNumber).getValue(variant)
         val repository = dir.resolve("jetbrains-client-repository")
-        val artifactPath = repository.resolve("idea/code-with-me/${artifact.fileName}")
-        writeJetBrainsClientArchive(artifactPath, artifact.extension, buildNumber)
+        val artifactPath = repository.resolve("idea/code-with-me/$fileName")
+        writeJetBrainsClientArchive(artifactPath, buildNumber)
 
         buildFile overwrite //language=kotlin
                 """
@@ -80,7 +98,7 @@ class IntelliJPlatformDependenciesExtensionTest : IntelliJPluginTestBase() {
 
                 dependencies {
                     intellijPlatform {
-                        create("IU", "2025.1.6") {
+                        create("$type", "$version") {
                             productMode.set(org.jetbrains.intellij.platform.gradle.ProductMode.FRONTEND)
                         }
                     }
@@ -92,7 +110,10 @@ class IntelliJPlatformDependenciesExtensionTest : IntelliJPluginTestBase() {
             "--configuration",
             "intellijPlatformLocal",
             projectProperties = mapOf(
-                GradleProperties.ProductsReleasesCdnBuildsUrl.toString() to resourceUrl("products-releases/jetbrains-product-releases-IC.json").toString().replace("IC.json", "{type}.json"),
+                GradleProperties.ProductsReleasesCdnBuildsUrl.toString() to
+                    "${dir.toUri()}releases-{type}.json",
+                GradleProperties.ProductsReleasesAndroidStudioUrl.toString() to
+                    requireNotNull(resourceUrl("products-releases/android-studio-releases-list.json")).toString(),
             ),
         ) {
             assertContains("localIde:JBC:JBC-$buildNumber", output)
@@ -242,50 +263,39 @@ class IntelliJPlatformDependenciesExtensionTest : IntelliJPluginTestBase() {
                     resourceUrl("products-releases/jetbrains-product-releases-IC.json").toString().replace("IC.json", "{type}.json"),
         )
 
-    private fun currentJetBrainsClientArtifact(buildNumber: String): JetBrainsClientArtifact {
-        val arch = System.getProperty("os.arch").takeIf { it == "aarch64" }
+    private fun clientFileNames(buildNumber: String) = mapOf(
+        Variant("linux", "x86_64") to "JetBrainsClient-$buildNumber.tar.gz",
+        Variant("linux", "arm64") to "JetBrainsClient-$buildNumber-aarch64.tar.gz",
+        Variant("mac", "x86_64") to "JetBrainsClient-$buildNumber.sit",
+        Variant("mac", "arm64") to "JetBrainsClient-$buildNumber-aarch64.sit",
+        Variant("windows", "x86_64") to "JetBrainsClient-$buildNumber.jbr.win.zip",
+        Variant("windows", "arm64") to "JetBrainsClient-$buildNumber.jbr.win.zip",
+    )
 
-        return with(OperatingSystem.current()) {
-            when {
-                isLinux -> JetBrainsClientArtifact(
-                    fileName = "JetBrainsClient-$buildNumber${arch?.let { "-$it" }.orEmpty()}.tar.gz",
-                    extension = "tar.gz",
-                )
-
-                isWindows -> {
-                    val classifier = when (arch) {
-                        null -> "jbr.win"
-                        else -> "$arch.jbr.win"
-                    }
-                    JetBrainsClientArtifact(
-                        fileName = "JetBrainsClient-$buildNumber.$classifier.zip",
-                        extension = "zip",
-                    )
-                }
-
-                isMacOsX -> JetBrainsClientArtifact(
-                    fileName = "JetBrainsClient-$buildNumber${arch?.let { "-$it" }.orEmpty()}.sit",
-                    extension = "sit",
-                )
-
-                else -> error("Unsupported operating system: $name")
-            }
+    @Test
+    fun `frontend artifact names match JetBrains Client downloads on every platform`() {
+        val clientFileNames = clientFileNames("263.9005.84")
+        for (variant in variants) {
+            val (build, classifier, extension) = variant.jetBrainsClientArtifact("263.9005.84")
+            val separator = if (variant.os == "windows") "." else "-"
+            val suffix = classifier?.let { "$separator$it" }.orEmpty()
+            assertEquals(clientFileNames.getValue(variant), "JetBrainsClient-$build$suffix.$extension", variant.toString())
         }
     }
 
-    private fun writeJetBrainsClientArchive(path: Path, extension: String, buildNumber: String) {
+    private fun writeJetBrainsClientArchive(path: Path, buildNumber: String) {
         val productInfo = """
             {
                 "name": "JetBrains Client",
-                "version": "2025.1.6",
+                "version": "2026.3.2",
                 "buildNumber": "$buildNumber",
                 "productCode": "JBC"
             }
         """.trimIndent().toByteArray()
 
         path.parent.createDirectories()
-        when (extension) {
-            "tar.gz" -> writeTarGz(path, "product-info.json", productInfo)
+        when {
+            path.fileName.toString().endsWith(".tar.gz") -> writeTarGz(path, "product-info.json", productInfo)
             else -> writeZip(path, "product-info.json", productInfo)
         }
     }
@@ -327,9 +337,4 @@ class IntelliJPlatformDependenciesExtensionTest : IntelliJPluginTestBase() {
             gzip.write(ByteArray(1024))
         }
     }
-
-    private data class JetBrainsClientArtifact(
-        val fileName: String,
-        val extension: String,
-    )
 }

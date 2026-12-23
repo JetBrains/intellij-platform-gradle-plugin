@@ -10,6 +10,10 @@
 
 - Start CI tests as soon as their own OS cache is ready, and skip cache downloads during priming when both test caches are warm. Pull requests still run the full Gradle and OS matrix.
 
+### Fixed
+
+- Resolve JetBrains Client for `ProductMode.FRONTEND` using the requested IDE's release metadata or an explicit build number. JetBrains/intellij-platform-gradle-plugin#2309
+
 ## [2.20.1] - 2026-11-09
 
 ### Changed
