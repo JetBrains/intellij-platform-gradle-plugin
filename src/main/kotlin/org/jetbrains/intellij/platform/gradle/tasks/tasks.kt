@@ -23,13 +23,10 @@ import org.jetbrains.intellij.platform.gradle.Constants.KOTLIN_STDLIB_DEFAULT_DE
 import org.jetbrains.intellij.platform.gradle.Constants.Plugins
 import org.jetbrains.intellij.platform.gradle.Constants.Sandbox
 import org.jetbrains.intellij.platform.gradle.Constants.Tasks
-import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.argumentProviders.*
-import org.jetbrains.intellij.platform.gradle.artifacts.transform.collectModuleDescriptorJars
 import org.jetbrains.intellij.platform.gradle.models.ProductInfo
 import org.jetbrains.intellij.platform.gradle.models.customCommandFor
 import org.jetbrains.intellij.platform.gradle.models.launchFor
-import org.jetbrains.intellij.platform.gradle.models.type
 import org.jetbrains.intellij.platform.gradle.providers.CoroutinesJavaAgentValueSource
 import org.jetbrains.intellij.platform.gradle.providers.JavaRuntimeMetadataValueSource
 import org.jetbrains.intellij.platform.gradle.resolvers.path.IntelliJPluginVerifierPathResolver
@@ -303,20 +300,6 @@ internal fun <T : Task> Project.preconfigureTask(task: T) {
                         executionProfile()
                             .resolveBootClassPathJarNames(this, architecture)
                             .map { platformPath.resolve("lib/$it") }
-                    },
-                )
-
-                classpath += files(
-                    runtimeArchitecture.map { architecture ->
-                        when (productInfo.type) {
-                            IntelliJPlatformType.JetBrainsClient -> collectModuleDescriptorJars(
-                                productInfo,
-                                platformPath,
-                                architecture,
-                            )
-
-                            else -> emptyList()
-                        }
                     },
                 )
 

@@ -8,6 +8,7 @@
 
 ### Changed
 
+- Stop taking data from `product-modules.xml` for frontend distributions to prepare for removal of these files in 2027.1 versions
 - Start CI tests as soon as their own OS cache is ready, and skip cache downloads during priming when both test caches are warm. Pull requests still run the full Gradle and OS matrix.
 
 ## [2.20.1] - 2026-11-09

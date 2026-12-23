@@ -20,11 +20,9 @@ import org.jetbrains.intellij.platform.gradle.Constants.Sandbox
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.artifacts.LocalIvyArtifactPathComponentMetadataRule
 import org.jetbrains.intellij.platform.gradle.models.*
-import org.jetbrains.intellij.platform.gradle.resolvers.path.ModuleDescriptorsPathResolver
 import org.jetbrains.intellij.platform.gradle.resolvers.path.takeIfExists
 import org.jetbrains.intellij.platform.gradle.utils.*
 import java.nio.file.Path
-import java.util.jar.JarFile
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
@@ -59,10 +57,7 @@ abstract class CollectorTransformer : TransformAction<TransformParameters.None> 
 
             when {
                 productInfo != null -> {
-                    when (productInfo.type) {
-                        IntelliJPlatformType.JetBrainsClient -> collectModuleDescriptorJars(productInfo, platformPath)
-                        else -> collectIntelliJPlatformJars(productInfo, platformPath)
-                    }.forEach(outputs::file)
+                    collectIntelliJPlatformJars(productInfo, platformPath).forEach(outputs::file)
                 }
 
                 /**
@@ -178,53 +173,3 @@ internal fun collectBundledPluginsJars(platformPath: Path) =
         .flatMap { it.listDirectoryEntries("*.jar") }
         .toSet()
 
-internal fun collectModuleDescriptorJars(
-    productInfo: ProductInfo,
-    platformPath: Path,
-    architecture: String? = null,
-): List<Path> = runCatching {
-    val moduleDescriptorsFile = ModuleDescriptorsPathResolver(platformPath).resolve()
-    val modules = ModuleDescriptorsParser.load(moduleDescriptorsFile)
-
-    val rootModuleName = productInfo.run {
-        when (architecture) {
-            null -> launch.first()
-            else -> launchFor(architecture)
-        }
-    }.additionalJvmArguments.let { args ->
-        val prefix = "-Dintellij.platform.root.module="
-        args
-            .find { it.startsWith(prefix) }
-            ?.removePrefix(prefix)
-            .let { requireNotNull(it) }
-    }
-
-    val visitedModules = mutableSetOf<String>()
-
-    fun collectResourcesFromModule(moduleName: String): Collection<Path> {
-        if (moduleName in visitedModules) {
-            return emptyList()
-        }
-
-        visitedModules += moduleName
-        val module = modules[moduleName] ?: return emptyList()
-        val moduleResources = module.path?.let { platformPath.resolve(it).takeIfExists() }
-        val dependencyResources = module.dependencies
-            .map { it.name }
-            .flatMap { collectResourcesFromModule(it) }
-
-        return setOfNotNull(moduleResources) + dependencyResources
-    }
-
-    val rootModule = requireNotNull(modules[rootModuleName]?.path)
-    val productModules = JarFile(platformPath.resolve(rootModule).toFile()).use { jarFile ->
-        jarFile.getEntry("META-INF/$rootModuleName/product-modules.xml")
-            ?.let { jarFile.getInputStream(it) }
-            ?.let { decode<ProductModules>(it) }
-    }
-
-    val productModuleJars = productModules?.include?.fromModules.orEmpty()
-        .flatMap { collectResourcesFromModule(it.value) }
-
-    collectResourcesFromModule(rootModuleName) + productModuleJars
-}.getOrDefault(emptyList())
