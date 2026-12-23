@@ -37,7 +37,6 @@ private inline fun <reified T> obtainStringFormat(): StringFormat {
         MavenMetadata::class,
         ModuleDescriptor::class,
         PluginDescriptor::class,
-        ProductModules::class,
         -> xml
 
         AndroidStudioReleases::class,
