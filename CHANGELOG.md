@@ -10,6 +10,10 @@
 
 - Start CI tests as soon as their own OS cache is ready, and skip cache downloads during priming when both test caches are warm. Pull requests still run the full Gradle and OS matrix.
 
+### Fixed
+
+- Avoid mutating finalized project dependencies declared in JVM test suites when the module plugin requests composed JARs. JetBrains/intellij-platform-gradle-plugin#2310
+
 ## [2.20.1] - 2026-11-09
 
 ### Changed

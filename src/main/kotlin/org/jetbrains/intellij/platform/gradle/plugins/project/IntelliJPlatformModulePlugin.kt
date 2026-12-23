@@ -8,6 +8,7 @@ import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.Dependency
 import org.gradle.api.artifacts.ProjectDependency
+import org.gradle.api.artifacts.component.ProjectComponentSelector
 import org.gradle.api.attributes.*
 import org.gradle.api.attributes.java.TargetJvmVersion
 import org.gradle.api.plugins.JavaPlugin
@@ -55,9 +56,6 @@ abstract class IntelliJPlatformModulePlugin : Plugin<Project> {
             JavaPlugin.COMPILE_ONLY_CONFIGURATION_NAME,
             JavaPlugin.IMPLEMENTATION_CONFIGURATION_NAME,
             JavaPlugin.RUNTIME_ONLY_CONFIGURATION_NAME,
-            JavaPlugin.TEST_COMPILE_ONLY_CONFIGURATION_NAME,
-            JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME,
-            JavaPlugin.TEST_RUNTIME_ONLY_CONFIGURATION_NAME,
             "testFixturesApi",
             "testFixturesImplementation",
             "testFixturesCompileOnly",
@@ -241,14 +239,57 @@ abstract class IntelliJPlatformModulePlugin : Plugin<Project> {
             // produced by a non-plugin project compatible with the request.
             matching { it.name in COMPOSED_JAR_PROJECT_DEPENDENCY_CONFIGURATIONS }.configureEach {
                 dependencies.withType<ProjectDependency>().configureEach {
-                    // Gradle forbids attaching attributes to a dependency that pins an explicit target
-                    // configuration or artifacts (e.g. `project(":core", "testOutput")`) and fails the build with
-                    // "Cannot add attributes or capabilities on a dependency that specifies artifacts or
-                    // configuration information". Such dependencies already select a concrete variant, so the
-                    // composed-jar request does not apply to them.
-                    // See: https://github.com/JetBrains/intellij-platform-gradle-plugin/issues/2247
+                    // Explicit targets and artifacts forbid attributes (#2247).
                     if (targetConfiguration == null && artifacts.isEmpty()) {
                         attributes(requestComposedJar)
+                    }
+                }
+            }
+
+            // JVM test suites finalize their dependencies before adding them (#2310). Request
+            // the variant at resolution without mutating or replacing the declared dependencies.
+            val testProjects = listOf(
+                JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME,
+                JavaPlugin.TEST_COMPILE_ONLY_CONFIGURATION_NAME,
+                JavaPlugin.TEST_RUNTIME_ONLY_CONFIGURATION_NAME,
+            ).associateWith { configurationName ->
+                val paths = ConcurrentHashMap.newKeySet<String>()
+                named(configurationName) {
+                    dependencies.withType<ProjectDependency>().configureEach {
+                        if (targetConfiguration == null && artifacts.isEmpty()) {
+                            paths += path
+                        }
+                    }
+                }
+                paths
+            }
+            val currentBuildPath = project.rootProject.buildTreePath
+            configureEach {
+                val targets = mutableListOf<Set<String>>()
+                incoming.beforeResolve {
+                    // Suite dependencies can be realized during resolution, so keep the sets live.
+                    hierarchy.mapNotNullTo(targets) { testProjects[it.name] }
+                }
+                // Register before the consumer's own substitution rules so those take precedence.
+                resolutionStrategy.dependencySubstitution {
+                    all {
+                        val selector = requested as? ProjectComponentSelector ?: return@all
+                        // Explicit capabilities (e.g. test fixtures) select their own variant.
+                        // Do not force composed JARs on those variants.
+                        if (selector.capabilitySelectors.isNotEmpty()) return@all
+                        if (selector.buildPath != currentBuildPath || targets.none { selector.projectPath in it }) {
+                            return@all
+                        }
+                        useTarget(variant(selector) {
+                            attributes {
+                                // Gradle supplies an empty container for a substituted variant.
+                                fun <T : Any> copyAttribute(key: Attribute<T>) {
+                                    selector.attributes.getAttribute(key)?.let { attribute(key, it) }
+                                }
+                                selector.attributes.keySet().forEach { copyAttribute(it) }
+                                requestComposedJar()
+                            }
+                        })
                     }
                 }
             }
