@@ -30,6 +30,7 @@ import org.jetbrains.intellij.platform.gradle.utils.Logger
 import org.jetbrains.intellij.platform.gradle.utils.asPath
 import org.jetbrains.intellij.platform.gradle.utils.extensionProvider
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import kotlin.io.path.*
 import org.apache.tools.ant.types.Path as AntPath
@@ -70,9 +71,10 @@ abstract class InstrumentCodeTask : DefaultTask(), JavaCompilerAware {
     /**
      * Specifies the list of directories with GUI Designer form files.
      *
+     * Form changes require full instrumentation because bindings can change independently of file names.
+     *
      * Default value: `.form` files of the project's source sets.
      */
-    @get:Incremental
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val formsDirs: ConfigurableFileCollection
@@ -117,35 +119,17 @@ abstract class InstrumentCodeTask : DefaultTask(), JavaCompilerAware {
         log.info("Compiling forms and instrumenting code with nullability preconditions")
         val instrumentNotNull = prepareNotNullInstrumenting()
 
-        val outputDirPath = outputDirectory.asPath.also {
-            if (!inputChanges.isIncremental) {
-                it.deleteRecursively()
-            }
-            it.createDirectories()
+        val outputDirPath = outputDirectory.asPath
+        // Ant instruments every class in destdir, including any previously instrumented classes left there.
+        val destination = if (inputChanges.isIncremental) {
+            temporaryDir.toPath().resolve("classes")
+        } else {
+            outputDirPath
         }
+        destination.deleteRecursively()
+        destination.createDirectories()
 
         val classesRoots = classesDirs.map { it.toPath() }
-        val sourceRoots = sourceDirs.map { it.toPath() }
-
-        inputChanges.getFileChanges(formsDirs).forEach { change ->
-            if (change.changeType == ChangeType.REMOVED) {
-                return@forEach
-            }
-            val path = change.file.toPath()
-            val sourceDir = sourceRoots
-                .find { path.startsWith(it) }
-                ?: return@forEach
-            val relativePath = sourceDir.relativize(path)
-
-            val compiledClassRelativePath = relativePath.resolveSibling("${relativePath.nameWithoutExtension}.class")
-            val compiledClassPath = classesRoots
-                .firstNotNullOfOrNull { it.resolve(compiledClassRelativePath).takeIf { classPath -> classPath.isRegularFile() } }
-                ?: return@forEach
-            val instrumentedClassPath = outputDirPath.resolve(compiledClassRelativePath)
-            instrumentedClassPath.parent?.createDirectories()
-
-            Files.copy(compiledClassPath, instrumentedClassPath, StandardCopyOption.REPLACE_EXISTING)
-        }
 
         inputChanges.getFileChanges(classesDirs).forEach { change ->
             if (change.fileType != FileType.FILE) {
@@ -159,14 +143,17 @@ abstract class InstrumentCodeTask : DefaultTask(), JavaCompilerAware {
 
             when (change.changeType) {
                 ChangeType.REMOVED -> outputDirPath.resolve(relativePath).deleteLogged()
-                else -> outputDirPath.resolve(relativePath).apply {
+                else -> destination.resolve(relativePath).apply {
                     parent?.createDirectories()
                     Files.copy(path, this, StandardCopyOption.REPLACE_EXISTING)
                 }
             }
         }
 
-        instrumentCode(instrumentNotNull)
+        instrumentCode(instrumentNotNull, destination)
+        if (inputChanges.isIncremental) {
+            destination.copyToRecursively(outputDirPath, followLinks = false, overwrite = true)
+        }
     }.onFailure {
         val message = when (it.cause) {
             is ClassNotFoundException -> "No Java Compiler dependency found."
@@ -224,7 +211,7 @@ abstract class InstrumentCodeTask : DefaultTask(), JavaCompilerAware {
         }
     }
 
-    private fun instrumentCode(instrumentNotNull: Boolean) {
+    private fun instrumentCode(instrumentNotNull: Boolean, destination: Path) {
         val headlessOldValue = System.setProperty("java.awt.headless", "true")
         try {
             // Builds up the Ant XML:
@@ -242,7 +229,7 @@ abstract class InstrumentCodeTask : DefaultTask(), JavaCompilerAware {
                     arrayOf(
                         mapOf(
                             "srcdir" to dirs.joinToString(":"),
-                            "destdir" to outputDirectory.asPath.toFile(),
+                            "destdir" to destination.toFile(),
                             "classpath" to (sourceSetCompileClasspath + classesDirs).joinToString(":"),
                             "includeantruntime" to false,
                             "instrumentNotNull" to instrumentNotNull,

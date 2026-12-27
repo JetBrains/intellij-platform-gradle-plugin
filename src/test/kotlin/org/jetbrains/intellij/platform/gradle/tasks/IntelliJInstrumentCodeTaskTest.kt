@@ -5,9 +5,11 @@ package org.jetbrains.intellij.platform.gradle.tasks
 import org.gradle.testkit.runner.TaskOutcome
 import org.jetbrains.intellij.platform.gradle.*
 import org.jetbrains.intellij.platform.gradle.Constants.Tasks
+import java.nio.file.attribute.FileTime
 import kotlin.io.path.*
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
@@ -132,6 +134,75 @@ class IntelliJInstrumentCodeTaskTest : IntelliJPluginTestBase() {
         build(ASSEMBLE) {
             assertTaskOutcome(CLASSES, TaskOutcome.UP_TO_DATE)
         }
+    }
+
+    @Test
+    fun `incremental instrumentation preserves unchanged form and nullability helpers`() {
+        enableLocalBuildCache()
+        buildFile write "intellijPlatform { instrumentCode = true }"
+        dir.resolve("src/main/java/Form.java") write //language=java
+                """
+                import javax.swing.JPanel;
+                import org.jetbrains.annotations.NotNull;
+
+                class Form {
+                    private JPanel panel;
+
+                    public Form(@NotNull String input) {}
+                }
+                """.trimIndent()
+        val designerForm = dir.resolve("src/main/java/Settings.form")
+        designerForm write //language=xml
+                """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <form xmlns="http://www.intellij.com/uidesigner/form/" version="1" bind-to-class="Form">
+                    <grid id="27dc6" binding="panel" layout-manager="GridLayoutManager" row-count="1" column-count="1">
+                        <margin top="0" left="0" bottom="0" right="0"/>
+                        <constraints><xy x="20" y="20" width="500" height="400"/></constraints>
+                        <properties><font name="Dialog" size="14" style="1"/></properties>
+                        <border type="none"/>
+                        <children/>
+                    </grid>
+                </form>
+                """.trimIndent()
+        val other = dir.resolve("src/main/java/Other.java")
+        other write "class Other { int value() { return 1; } }"
+
+        build(Tasks.INSTRUMENT_CODE, args = buildCacheArgs) {
+            assertTaskOutcome(Tasks.INSTRUMENT_CODE, TaskOutcome.SUCCESS)
+        }
+        val output = dir.resolve("build/instrumented/instrumentCode")
+        val form = output.resolve("Form.class")
+        val otherClass = output.resolve("Other.class")
+        val originalOther = otherClass.readBytes()
+        val original = form.readBytes()
+        val bytecode = original.decodeToString()
+        assertNotContains("Monospaced", bytecode)
+        assertContains("\$\$\$getFont\$\$\$", bytecode)
+        assertContains("\$\$\$reportNull\$\$\$0", bytecode)
+
+        val timestamp = FileTime.fromMillis(1_600_000_000_000L)
+        form.setLastModifiedTime(timestamp)
+        other overwrite "class Other { int value() { return 2; } }"
+        build(Tasks.INSTRUMENT_CODE, args = buildCacheArgs) {
+            assertTaskOutcome(Tasks.INSTRUMENT_CODE, TaskOutcome.SUCCESS)
+        }
+        assertEquals(timestamp, form.getLastModifiedTime())
+        assertContentEquals(original, form.readBytes())
+        assertFalse(originalOther.contentEquals(otherClass.readBytes()))
+
+        deleteBuildOutputs()
+        build(Tasks.INSTRUMENT_CODE, args = buildCacheArgs) {
+            assertTaskOutcome(Tasks.INSTRUMENT_CODE, TaskOutcome.FROM_CACHE)
+        }
+        assertContentEquals(original, form.readBytes())
+
+        designerForm overwrite designerForm.readText().replace("Dialog", "Monospaced")
+        build(Tasks.INSTRUMENT_CODE, args = buildCacheArgs) {
+            assertTaskOutcome("compileJava", TaskOutcome.UP_TO_DATE)
+            assertTaskOutcome(Tasks.INSTRUMENT_CODE, TaskOutcome.SUCCESS)
+        }
+        assertContains("Monospaced", form.readBytes().decodeToString())
     }
 
     @Test

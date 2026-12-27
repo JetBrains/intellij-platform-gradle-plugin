@@ -10,6 +10,10 @@
 
 - Start CI tests as soon as their own OS cache is ready, and skip cache downloads during priming when both test caches are warm. Pull requests still run the full Gradle and OS matrix.
 
+### Fixed
+
+- Prevent incremental `instrumentCode` runs from adding duplicate font and nullability helpers to unchanged classes. JetBrains/intellij-platform-gradle-plugin#2299
+
 ## [2.20.1] - 2026-11-09
 
 ### Changed
